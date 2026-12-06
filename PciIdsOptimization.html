@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>為 UEFI Shell 上的 EfiPy2 加速：重構 pciids.py 的緣由、架構構思與實作計畫</title>
+  <title>重構 pciids.py 的緣由、架構構思與實作計畫</title>
   <style>
     /* Blogger-friendly scoped styles: 可直接將 <style> 與 <article> 貼入 Blogger HTML 檢視 */
     .efipy-post {
@@ -130,7 +130,7 @@
 </head>
 <body>
 <article class="efipy-post">
-  <h1>為 UEFI Shell 上的 EfiPy2 加速：重構 <code>pciids.py</code> 的緣由、架構構思與實作計畫</h1>
+  <h1>重構 <code>pciids.py</code> 的緣由、架構構思與實作計畫</h1>
 
   <div class="efipy-meta">
     <span class="efipy-badge">EfiPy2</span>
@@ -142,7 +142,7 @@
   </div>
 
   <p>
-    在 EfiPy2 生態系中，無論是掃描全系統 PCI 裝置的 <code>PciScan.py</code>、檢查 BAR 配置的 <code>PciBarCheck.py</code>、檢核鏈路狀態的 <code>PciLinkCheck.py</code>，或是離線查詢工具 <code>PciIdsApp.py</code>，都仰賴 <code>pciids</code> 套件將十六進位的 Vendor ID / Device ID / Subsystem ID 轉換成易讀的硬體名稱。然而在實際於 UEFI Shell 環境運行時，我們發現 <code>pciids.py</code> 的載入效率成了整體工具啟動時間的最大瓶頸。
+    在 EfiPy2 生態系中，無論是掃描全系統 PCI 裝置的 <code>PciScan.py</code>、檢查 BAR 配置的 <code>PciBarCheck.py</code>、檢核鏈路狀態的 <code>PciLinkCheck.py</code>，或是離線查詢工具 <code>PciIdsApp.py</code>，都仰賴 <code>pciids</code> 套件將十六進位的 Vendor ID / Device ID / Subsystem ID 轉換成易讀的硬體名稱。然而在實際於 UEFI Shell 環境運行時，我們發現 <code>pciids.py</code> 的載入效率成了整體工具啟動時間的很大瓶頸。
   </p>
   <p>
     本文記錄這次重構 <code>pciids.py</code> 的問題緣由、<strong>「完全不修改任何 Application」</strong>的延遲載入架構、為何選擇 <code>pickle</code>（而非 <code>marshal</code>）作為 <code>pciids.dat</code> 序列化格式、檢視 EDK2 Python 3.6.8 的現況，以及接下來的實作與驗證計畫。
