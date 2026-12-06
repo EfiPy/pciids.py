@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>為 UEFI Shell 上的 EfiPy2 加速：重構 pciids.py 的緣由、架構構思與實作計畫</title>
+  <style>
+    /* Blogger-friendly scoped styles: 可直接將 <style> 與 <article> 貼入 Blogger HTML 檢視 */
+    .efipy-post {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      line-height: 1.78;
+      color: #222831;
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 20px 16px 48px;
+      font-size: 16px;
+    }
+    .efipy-post h1 {
+      font-size: 1.85em;
+      line-height: 1.35;
+      color: #0f2942;
+      border-bottom: 2px solid #1d6fa5;
+      padding-bottom: 10px;
+      margin-top: 0;
+    }
+    .efipy-post h2 {
+      font-size: 1.4em;
+      color: #154c79;
+      margin-top: 2em;
+      margin-bottom: 0.75em;
+      border-left: 4px solid #1d6fa5;
+      padding-left: 12px;
+    }
+    .efipy-post h3 {
+      font-size: 1.15em;
+      color: #1f5c87;
+      margin-top: 1.5em;
+      margin-bottom: 0.6em;
+    }
+    .efipy-post p {
+      margin: 0.85em 0;
+    }
+    .efipy-post ul, .efipy-post ol {
+      padding-left: 1.5em;
+      margin: 0.7em 0;
+    }
+    .efipy-post li {
+      margin: 0.4em 0;
+    }
+    .efipy-post code {
+      font-family: Consolas, "Cascadia Code", "Fira Code", Menlo, Monaco, monospace;
+      background-color: #f1f5f9;
+      color: #b42318;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.9em;
+    }
+    .efipy-post pre {
+      background-color: #1e242b;
+      color: #e6edf3;
+      padding: 14px 16px;
+      border-radius: 6px;
+      overflow-x: auto;
+      line-height: 1.5;
+      font-size: 13.5px;
+      margin: 1em 0;
+    }
+    .efipy-post pre code {
+      background: none;
+      color: inherit;
+      padding: 0;
+      font-size: inherit;
+    }
+    .efipy-post table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1.1em 0;
+      font-size: 0.94em;
+    }
+    .efipy-post th, .efipy-post td {
+      border: 1px solid #d0d7de;
+      padding: 9px 12px;
+      text-align: left;
+      vertical-align: top;
+    }
+    .efipy-post th {
+      background-color: #eef4f9;
+      color: #0f2942;
+      font-weight: 600;
+    }
+    .efipy-post tr:nth-child(even) td {
+      background-color: #fafbfc;
+    }
+    .efipy-callout {
+      background-color: #f0f7ff;
+      border-left: 4px solid #1d6fa5;
+      padding: 12px 16px;
+      border-radius: 0 6px 6px 0;
+      margin: 1.2em 0;
+    }
+    .efipy-callout-warn {
+      background-color: #fff8eb;
+      border-left: 4px solid #d97706;
+      padding: 12px 16px;
+      border-radius: 0 6px 6px 0;
+      margin: 1.2em 0;
+    }
+    .efipy-callout-title {
+      font-weight: 700;
+      margin-bottom: 4px;
+      color: #0f2942;
+    }
+    .efipy-meta {
+      color: #57606a;
+      font-size: 0.9em;
+      margin-bottom: 1.5em;
+    }
+    .efipy-badge {
+      display: inline-block;
+      background: #e7f1fa;
+      color: #154c79;
+      border: 1px solid #bfd7ed;
+      border-radius: 12px;
+      padding: 2px 10px;
+      font-size: 0.82em;
+      margin-right: 6px;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+<article class="efipy-post">
+  <h1>為 UEFI Shell 上的 EfiPy2 加速：重構 <code>pciids.py</code> 的緣由、架構構思與實作計畫</h1>
+
+  <div class="efipy-meta">
+    <span class="efipy-badge">EfiPy2</span>
+    <span class="efipy-badge">UEFI Shell</span>
+    <span class="efipy-badge">Python 3.6.8</span>
+    <span class="efipy-badge">PCI IDs</span>
+    <span class="efipy-badge">pickle</span>
+    <span class="efipy-badge">效能優化</span>
+  </div>
+
+  <p>
+    在 EfiPy2 生態系中，無論是掃描全系統 PCI 裝置的 <code>PciScan.py</code>、檢查 BAR 配置的 <code>PciBarCheck.py</code>、檢核鏈路狀態的 <code>PciLinkCheck.py</code>，或是離線查詢工具 <code>PciIdsApp.py</code>，都仰賴 <code>pciids</code> 套件將十六進位的 Vendor ID / Device ID / Subsystem ID 轉換成易讀的硬體名稱。然而在實際於 UEFI Shell 環境運行時，我們發現 <code>pciids.py</code> 的載入效率成了整體工具啟動時間的最大瓶頸。
+  </p>
+  <p>
+    本文記錄這次重構 <code>pciids.py</code> 的問題緣由、<strong>「完全不修改任何 Application」</strong>的延遲載入架構、為何選擇 <code>pickle</code>（而非 <code>marshal</code>）作為 <code>pciids.dat</code> 序列化格式、檢視 EDK2 Python 3.6.8 的現況，以及接下來的實作與驗證計畫。
+  </p>
+
+  <h2>一、 問題緣由：為什麼原本的 <code>pciids.py</code> 在 UEFI Shell 上很慢？</h2>
+  <p>
+    目前的 <code>pciids.py</code> 是由 <code>PciIdsParser.py</code> 解析官方 <code>pci.ids</code> 資料庫後，直接輸出為一支約 <strong>1.88 MB</strong> 的單一 Python 檔案，裡面定義了兩個頂層字典：
+  </p>
+  <ul>
+    <li><code>PciIds</code>：收錄約 2,380 家廠商、數萬筆 Device 與 Subsystem，採用巢狀結構 <code>{vid: (vendor_name, {did: (device_name, {(svid, sdid): sub_name})})}</code>。</li>
+    <li><code>PciClass</code>：收錄 PCI Class / SubClass / ProgIf 對照表，總大小僅約 <strong>7 KB</strong>，載入幾乎零成本。</li>
+  </ul>
+  <p>
+    問題出在 <code>PciIds</code> 的<strong>急切載入 (Eager Loading)</strong> 模式：只要任何一支工具執行 <code>import pciids</code>，Python 3.6.8 就必須在記憶體中一口氣解析並建構全部數十萬個 <code>dict</code>、<code>tuple</code>、<code>int</code> 與 <code>str</code> 物件。
+  </p>
+  <p>
+    然而在實務情境下：
+  </p>
+  <ul>
+    <li>查詢單一裝置（例如 <code>python PciIdsApp.py 8086:100E</code>）只需要 <strong>1 家廠商</strong>的資料。</li>
+    <li>掃描整台機器的 PCI 裝置（例如 <code>PciScan.py</code> / <code>PciBarCheck.py</code>）通常也只會碰到 <strong>5～20 家廠商</strong>。</li>
+  </ul>
+  <p>
+    為了一兩筆查詢卻每次都承擔整份 1.88 MB 字典的建構成本，在資源受限且為單執行緒的 UEFI Shell 環境中，拖慢效果格外明顯。
+  </p>
+
+  <h2>二、 核心構思：零改動 Application 的延遲載入字典 (<code>LazyPciIds</code>)</h2>
+  <p>
+    重構的第一原則是<strong>「完全向後相容，既有 Application 一行程式碼都不用改」</strong>。盤點專案中所有使用端（包含 <code>PciScanLib.py</code>、<code>PciIdsApp.py</code>、<code>PciIdsSample.py</code>）後，可以確認所有程式對 <code>PciIds</code> 的存取皆為標準唯讀字典操作：
+  </p>
+  <pre><code>VendorName, DeviceDict = pciids.PciIds[vid]
+VendorName, DeviceDict = pciids.PciIds.get(vid, (default_name, {}))
+if vid in pciids.PciIds: ...
+for v_id in sorted(pciids.PciIds.keys()): ...</code></pre>
+  <p>
+    因此，只要將 <code>PciIds</code> 改為繼承 <code>collections.abc.Mapping</code> 的延遲載入代理物件 (<code>LazyPciIds</code>)，就能在完全不改動既有程式的前提下，做到 <code>import pciids</code> 時僅載入輕量索引表、真正查詢某個 <code>vid</code> 時才動態讀取該單一廠商並快取（重複查詢時間複雜度 <code>O(1)</code>；<code>in</code> / <code>len()</code> / <code>keys()</code> 直接查索引表完全不讀檔）。
+  </p>
+
+  <h3>底層儲存方案比較與決策</h3>
+  <p>
+    確定採用 <code>LazyPciIds</code> 後，我們評估了三種底層儲存方式在 UEFI Shell (FAT32 + Python 3.6.8) 環境下的表現：
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>方案</th>
+        <th>設計方式</th>
+        <th>檔案數量</th>
+        <th>UEFI / FAT32 特性評估</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>方案 A（最終採用）</strong><br>單一二進位檔 + Offset 索引</td>
+        <td><code>pciids.py</code> 存 <code>{vid: (offset, length)}</code> 索引表，各廠商以 <code>pickle</code> protocol 4 打包進單一 <code>pciids.dat</code>，查詢時直接 <code>seek</code> 單一廠商。</td>
+        <td><strong>2 個檔案</strong><br>(<code>pciids.py</code> + <code>pciids.dat</code>)</td>
+        <td>對 FAT32 最友善，避免大量小檔造成目錄搜尋慢與 Cluster 空間浪費；單次查詢只讀數百 bytes～數十 KB，速度快數十倍。</td>
+      </tr>
+      <tr>
+        <td><strong>方案 B</strong><br>純 Python 分桶檔 (Shards)</td>
+        <td>依 <code>vid</code> 雜湊或高位元拆成 32～64 支小 <code>.py</code> 檔，查到時才動態 <code>import</code>。</td>
+        <td>32～64 個 <code>.py</code></td>
+        <td>純文字可讀，但單查仍需載入同桶約 40 家廠商，且缺乏 <code>.pyc</code> 時仍有語法解析成本。</td>
+      </tr>
+      <tr>
+        <td><strong>方案 C</strong><br>直接索引原始 <code>pci.ids</code></td>
+        <td><code>pciids.py</code> 記錄各 VID 在原始 <code>pci.ids</code> 中的位移，查詢時即時解析文字行。</td>
+        <td>2 個檔案<br>(<code>pciids.py</code> + <code>pci.ids</code>)</td>
+        <td>不重複儲存資料，但查詢如 Intel (<code>0x8086</code>) 這類 5,500+ 筆裝置的大廠時，Python 逐行解析仍略慢於 C 加速反序列化。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>
+    綜合讀取速度、FAT32 檔案系統友善度與維護性，最終<strong>決定採用方案 A（<code>pickle</code> + <code>pciids.dat</code>）</strong>：<code>import pciids</code> 時僅載入約 30 KB 的索引表與 7 KB 的 <code>PciClass</code>，查詢時才以 <code>seek(offset)</code> + <code>read(length)</code> + <code>pickle.loads()</code> 取出該單一廠商並快取。不過在正式改寫 <code>pciids.py</code> 之前，必須先<strong>確保 UEFI 環境中的 <code>Python.efi</code> 已正確啟用且穩定支援 C 版 <code>_pickle</code></strong>。
+  </p>
+
+  <h2>三、 為什麼選擇 <code>pickle</code> 而不是 <code>marshal</code>？</h2>
+  <p>
+    在 UEFI Python 3.6.8 中，<code>marshal</code> 本身就是 CPython 核心必備的內建 C 模組，且與 <code>pickle</code> 一樣原生支援 <code>int</code> key 與 <code>(svid, sdid)</code> tuple key。那為什麼我們最終選擇 <strong><code>pickle</code> protocol 4</strong>，而不是直接用 <code>marshal</code>？關鍵在於<strong>跨 Python 版本的長期相容性與協定定位</strong>：
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>比較項目</th>
+        <th><code>pickle</code> (Protocol 4)</th>
+        <th><code>marshal</code></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>設計定位</strong></td>
+        <td>Python 官方標準的<strong>通用資料持久化協定</strong>（PEP 3154）。</td>
+        <td>CPython 內部專為 <code>.pyc</code> bytecode 設計的序列化工具有限介面。</td>
+      </tr>
+      <tr>
+        <td><strong>跨 Python 版本相容性</strong></td>
+        <td><strong>100% 保證相容</strong>（Python 3.4～3.13+ 皆可互通）。可在桌面最新 Python 執行 <code>PciIdsParser.py</code> 產生 <code>pciids.dat</code>，直接交給 UEFI Python 3.6.8 讀取。</td>
+        <td><strong>官方明確不保證跨版本相容</strong>。桌面 Python（例如 3.13）產出的 <code>marshal</code> 檔案，拿到 UEFI Python 3.6.8 讀取可能因內部格式變動而失敗。</td>
+      </tr>
+      <tr>
+        <td><strong>資料結構支援</strong></td>
+        <td>原生支援 <code>dict</code>、<code>tuple</code>、<code>int</code> key、<code>(svid, sdid)</code> tuple key，並支援共享參考與短字串壓縮（<code>SHORT_BINUNICODE</code>）、區塊封包（<code>FRAME</code>）。</td>
+        <td>支援基本內建容器型別，但無正式跨版本資料格式保證。</td>
+      </tr>
+      <tr>
+        <td><strong>執行效能</strong></td>
+        <td>啟用 C 實作 <code>_pickle</code> 後，反序列化直接在 C 層呼叫 CPython C-API 建立物件，速度極快。</td>
+        <td>C 語言內建實作，速度極快。</td>
+      </tr>
+      <tr>
+        <td><strong>安全性前提</strong></td>
+        <td colspan="2">兩者皆不適合讀取外部不可信來源；但 <code>pciids.dat</code> 是由專案自身 <code>PciIdsParser.py</code> 離線生成的唯讀資料庫，屬於完全受信任的靜態資產。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>
+    由於我們的開發流程是在桌面電腦（例如 Windows Python 3.13）更新 <code>pci.ids</code> 並執行 <code>PciIdsParser.py</code> 產檔，再部署到 UEFI Shell 的 Python 3.6.8 執行，因此明確指定 <code>pickle.dumps(data, protocol=4)</code> 能確保跨版本 100% 穩定互通，這正是選擇 <code>pickle</code> 而非 <code>marshal</code> 的決定性理由。
+  </p>
+
+  <h2>四、 UEFI Python 3.6.8 啟用 C 版 <code>_pickle</code> 的關鍵點</h2>
+  <p>
+    實際檢視工作區內 EDK2 Python 3.6.8 的 <code>PyMod-3.6.8/Modules/config.c</code> 與 <code>Python368.inf</code> 後，確認了目前的編譯狀態：
+  </p>
+
+  <div class="efipy-callout-warn">
+    <div class="efipy-callout-title">實地檢視 EDK2 <code>config.c</code> 的現況</div>
+    <ul>
+      <li><strong><code>_pickle</code> 尚未註冊進內建模組表</strong>：<code>config.c</code> 雖有 <code>extern PyObject* PyInit__pickle(void);</code> 宣告，但 <code>_PyImport_Inittab[]</code> 並未加入 <code>{"_pickle", PyInit__pickle}</code>，且 <code>Python368.inf</code> 也未納入 <code>Modules/_pickle.c</code>。因此目前 UEFI 版 Python 3.6.8 跑的是<strong>純 Python 版 <code>pickle</code></strong>。</li>
+      <li><strong><code>_pickle.c</code> 原始碼本身已 100% 完整</strong>：<code>Modules/_pickle.c</code>（7,421 行）與 <code>Modules/clinic/_pickle.c.h</code> 皆已存在，僅相依 <code>Python.h</code> 與 <code>structmember.h</code>，無任何 OS 專屬標頭檔，只需在 <code>Python368.inf</code> 與 <code>config.c</code> 補上兩處設定即可編譯啟用。</li>
+    </ul>
+  </div>
+
+  <div class="efipy-callout">
+    <div class="efipy-callout-title">延伸確認：UEFI Application 與浮點數支援</div>
+    <p>
+      由於 <code>_pickle.c</code> 包含浮點數序列化（<code>BINFLOAT</code>），我們也一併確認了 UEFI 浮點數支援狀況：雖然 UEFI Driver / SMM / Interrupt Callback 原則上禁止浮點數（避免未保存 FPU/SSE 狀態），但 <code>Python.efi</code> 屬於 <code>UEFI_APPLICATION</code>，已在 <code>Python368.inf</code> 連結 <code>StdLib</code> 的 <code>LibMath</code>（提供 <code>_fltused</code> 與完整數學函式庫），且 x64 Boot Services 階段 SSE2 已開啟，因此主程式執行浮點運算與 <code>_pickle</code> 皆無問題（僅需避免在 EfiPy2 Timer Callback 內使用浮點數）。
+    </p>
+  </div>
+
+  <h2>五、 即將實作的計畫與驗證藍圖</h2>
+
+  <h3>Phase 1：建立 <code>pickle</code> 測試環境與腳本，確認 <code>Python.efi</code> 中的 <code>_pickle</code> 可用</h3>
+  <ul>
+    <li>在 <code>Python368.inf</code> 的 <code>[Sources]</code> 加入 <code>Modules/_pickle.c</code>，並於 <code>config.c</code> 的 <code>_PyImport_Inittab[]</code> 註冊 <code>{"_pickle", PyInit__pickle}</code>，重新建置 <code>Python.efi</code>。</li>
+    <li>撰寫專屬 <code>pickle</code> 測試腳本（供桌面與 UEFI Shell 執行），驗證以下項目：
+      <ul>
+        <li><strong>C 引擎啟用確認</strong>：檢查 <code>pickle.loads is _pickle.loads</code> 與 <code>pickle.dumps is _pickle.dumps</code>，確保確實走 C 加速版。</li>
+        <li><strong>Protocol 0～4 往返測試</strong>：驗證基本型別、大整數、浮點數、UTF-8 字串、<code>int</code> key 與 <code>(svid, sdid)</code> tuple key 字典、共享與循環參考。</li>
+        <li><strong>UEFI 專屬壓力與相容測試</strong>：確認深層巢狀物件正確拋出 <code>RecursionError</code> 而非造成 UEFI Stack Overflow、FAT32 大於 64 KB 的 Protocol 4 <code>FRAME</code> 讀寫、損毀資料防呆（<code>UnpicklingError</code> / <code>EOFError</code>），以及桌面 Python 3.13 產出 <code>protocol=4</code> 檔案交由 UEFI Python 3.6.8 讀取的跨版本互通性。</li>
+      </ul>
+    </li>
+  </ul>
+
+  <h3>Phase 2：改造 <code>PciIdsParser.py</code> 產生 <code>pciids.dat</code> 與索引表</h3>
+  <ul>
+    <li>維持解析 <code>pciids/pci.ids</code> 的既有邏輯。</li>
+    <li>逐一將每家廠商的 <code>(VendorName, DeviceDict)</code> 以 <code>pickle.dumps(val, protocol=4)</code> 寫入單一檔案 <code>pciids.dat</code>，並同步記錄 <code>_VendorIndex[vid] = (offset, length)</code>。</li>
+    <li>輸出輕量化 <code>pciids.py</code>，僅包含 <code>_VendorIndex</code>、<code>PciClass</code> 與 <code>LazyPciIds</code> 類別定義。</li>
+    <li><strong>撰寫改造前後效能驗證的 Python Script（支援在桌面 OS 端直接執行）</strong>，量化比較改造前後的資料庫產檔耗時、產出檔案大小，以及 <code>import</code> / 查詢效能差異，確保在部署到 UEFI Shell 前即可先於 OS 端驗證加速成果與資料一致性。</li>
+  </ul>
+
+  <h3>Phase 3：實作 <code>LazyPciIds</code> 並確保 100% API 相容</h3>
+  <ul>
+    <li>繼承 <code>collections.abc.Mapping</code>，完整實作 <code>__getitem__</code>、<code>__iter__</code>、<code>__len__</code>、<code>__contains__</code>、<code>get</code>。</li>
+    <li>內部維護 <code>_cache</code> 字典與安全開啟／讀取 <code>pciids.dat</code> 的機制，並確保 Python 3.6.8 語法相容。</li>
+    <li>確保 <code>__init__.py</code> 匯出介面（<code>from .pciids import PciIds, PciClass</code>）完全不變，所有現有 Application 無須修改。</li>
+  </ul>
+
+  <h3>Phase 4：完整回歸測試與前後效能基準對比</h3>
+  <ul>
+    <li>執行 50 項測試腳本（<code>PciIdsApp.sh</code> 與 UEFI Shell <code>PciIdsApp.nsh</code>）進行完整回歸驗證，確保 50/50 全數通過。</li>
+    <li>在 UEFI Shell 上實測 <code>PciScan.py</code>、<code>PciBarCheck.py</code> 與 <code>PciIdsApp.py</code> 改版前後的 <code>import pciids</code> 耗時與單筆查詢耗時，將實測數據整理為下一篇效能報告。</li>
+  </ul>
+
+  <h2>六、 結語</h2>
+  <p>
+    這次重構的核心思路並非推翻既有設計，而是善用 Python 的 <code>Mapping</code> 協定搭配 <code>pickle</code> protocol 4 與單一資料檔 <code>pciids.dat</code>，將「全量靜態載入」轉換為「索引 + 延遲載入 + 記憶體快取」。透過先驗證 <code>Python.efi</code> 中的 C 版 <code>_pickle</code>，再逐步落地 <code>PciIdsParser.py</code> 與 <code>LazyPciIds</code>，所有既有的 EfiPy2 PCI 工具都能在不改動任何程式碼的前提下，直接獲得數十倍的啟動與查詢加速。
+  </p>
+</article>
+</body>
+</html>
