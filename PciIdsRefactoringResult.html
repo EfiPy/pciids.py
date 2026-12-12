@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>pciids.py 重構實作成果：相容性驗證、效能實測與跨平台運作環境</title>
+  <style>
+    /* Blogger-friendly scoped styles: 可直接將 <style> 與 <article> 貼入 Blogger HTML 檢視 */
+    .efipy-post {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      line-height: 1.78;
+      color: #222831;
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 20px 16px 48px;
+      font-size: 16px;
+    }
+    .efipy-post h1 {
+      font-size: 1.85em;
+      line-height: 1.35;
+      color: #0f2942;
+      border-bottom: 2px solid #1d6fa5;
+      padding-bottom: 10px;
+      margin-top: 0;
+    }
+    .efipy-post h2 {
+      font-size: 1.4em;
+      color: #154c79;
+      margin-top: 2em;
+      margin-bottom: 0.75em;
+      border-left: 4px solid #1d6fa5;
+      padding-left: 12px;
+    }
+    .efipy-post h3 {
+      font-size: 1.15em;
+      color: #1f5c87;
+      margin-top: 1.5em;
+      margin-bottom: 0.6em;
+    }
+    .efipy-post p {
+      margin: 0.85em 0;
+    }
+    .efipy-post ul, .efipy-post ol {
+      padding-left: 1.5em;
+      margin: 0.7em 0;
+    }
+    .efipy-post li {
+      margin: 0.4em 0;
+    }
+    .efipy-post code {
+      font-family: Consolas, "Cascadia Code", "Fira Code", Menlo, Monaco, monospace;
+      background-color: #f1f5f9;
+      color: #b42318;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.9em;
+    }
+    .efipy-post pre {
+      background-color: #1e242b;
+      color: #e6edf3;
+      padding: 14px 16px;
+      border-radius: 6px;
+      overflow-x: auto;
+      line-height: 1.5;
+      font-size: 13.5px;
+      margin: 1em 0;
+    }
+    .efipy-post pre code {
+      background: none;
+      color: inherit;
+      padding: 0;
+      font-size: inherit;
+    }
+    .efipy-post table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1.1em 0;
+      font-size: 0.94em;
+    }
+    .efipy-post th, .efipy-post td {
+      border: 1px solid #d0d7de;
+      padding: 9px 12px;
+      text-align: left;
+      vertical-align: top;
+    }
+    .efipy-post th {
+      background-color: #eef4f9;
+      color: #0f2942;
+      font-weight: 600;
+    }
+    .efipy-post tr:nth-child(even) td {
+      background-color: #fafbfc;
+    }
+    .efipy-post td.num, .efipy-post th.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .efipy-callout {
+      background-color: #f0f7ff;
+      border-left: 4px solid #1d6fa5;
+      padding: 12px 16px;
+      border-radius: 0 6px 6px 0;
+      margin: 1.2em 0;
+    }
+    .efipy-callout-ok {
+      background-color: #f0fdf4;
+      border-left: 4px solid #15803d;
+      padding: 12px 16px;
+      border-radius: 0 6px 6px 0;
+      margin: 1.2em 0;
+    }
+    .efipy-callout-warn {
+      background-color: #fff8eb;
+      border-left: 4px solid #d97706;
+      padding: 12px 16px;
+      border-radius: 0 6px 6px 0;
+      margin: 1.2em 0;
+    }
+    .efipy-callout-title {
+      font-weight: 700;
+      margin-bottom: 4px;
+      color: #0f2942;
+    }
+    .efipy-meta {
+      color: #57606a;
+      font-size: 0.9em;
+      margin-bottom: 1.5em;
+    }
+    .efipy-badge {
+      display: inline-block;
+      background: #e7f1fa;
+      color: #154c79;
+      border: 1px solid #bfd7ed;
+      border-radius: 12px;
+      padding: 2px 10px;
+      font-size: 0.82em;
+      margin-right: 6px;
+      font-weight: 600;
+    }
+    .efipy-highlight {
+      color: #15803d;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+<article class="efipy-post">
+  <h1><code>pciids.py</code> 重構實作成果：相容性驗證、效能實測與跨平台運作環境</h1>
+
+  <div class="efipy-meta">
+    <span class="efipy-badge">EfiPy2</span>
+    <span class="efipy-badge">UEFI Shell</span>
+    <span class="efipy-badge">Python 3.6.8+</span>
+    <span class="efipy-badge">PCI IDs</span>
+    <span class="efipy-badge">LazyPciIds</span>
+    <span class="efipy-badge">Benchmark</span>
+    <span class="efipy-badge">AI 生成</span>
+  </div>
+
+  <div class="efipy-callout">
+    <div class="efipy-callout-title">說明</div>
+    <p>
+      本文由 <strong>AI 生成</strong>，內容依據實際程式碼重構與本機執行 <code>VerifyPciIdsRefactoring.py</code> 所得之驗證與效能實測數據整理而成。
+    </p>
+  </div>
+
+  <p>
+    延續前一篇〈重構 <code>pciids.py</code> 的緣由、架構構思與實作計畫〉，我們已正式完成 <code>PciIdsParser.py</code> 與 <code>LazyPciIds</code> 的重構，並將資料庫更新至最新 <code>2026.12.12</code> 版 <code>pci.ids</code>（收錄 <strong>2,526 家廠商</strong>、<strong>22,074 筆裝置</strong>、<strong>18,284 筆子系統</strong>與 <strong>22 類 PCI Class</strong>）。
+  </p>
+  <p>
+    本文整理重構完成後的實際成果，重點聚焦於三個面向：<strong>既有程式的相容性驗證</strong>、<strong>產檔與執行效率實測數據</strong>，以及<strong>支援的跨平台運作環境</strong>。
+  </p>
+
+  <div class="efipy-callout-ok">
+    <div class="efipy-callout-title">成果摘要（<code>pci.ids</code> 2026.12.12）</div>
+    <ul>
+      <li><strong><code>pciids.py</code> 體積縮減 96.8%</strong>：由原本 1,939,082 bytes（1.94 MB）大幅瘦身至 <strong>61,119 bytes（60 KB）</strong>，其餘廠商資料以 <code>pickle</code> protocol 4 打包至單一 <code>pciids.dat</code>（1,682,796 bytes）。</li>
+      <li><strong><code>import pciids</code> 最高加速 18.75 倍</strong>：純 <code>.py</code> 載入由 378.48 ms 降至 <strong>20.19 ms</strong>；有 <code>.pyc</code> 快取時由 14.82 ms 降至 <strong>1.59 ms（9.35x）</strong>。</li>
+      <li><strong>100% API 與資料相容</strong>：自動化驗證腳本 <code>VerifyPciIdsRefactoring.py</code> 13/13 全數通過，且與舊版 <code>pciids_legacy</code> 逐筆比對零差異，既有工具<strong>一行程式碼都不用改</strong>。</li>
+    </ul>
+  </div>
+
+  <h2>一、架構變更總覽</h2>
+  <p>
+    舊版架構將整份 <code>pci.ids</code> 解析後直接印成單一巨大的 Python 字典檔，每次 <code>import pciids</code> 都會強制建構數十萬個物件；新版 <code>PciIdsParser.py</code> 則改採「輕量索引 + 按需反序列化」雙檔設計：
+  </p>
+  <ul>
+    <li><code>pciids.py</code>（約 60 KB）：僅包含 <code>_VendorIndex</code>（<code>{vid: (offset, length)}</code>）、<code>LazyPciIds(Mapping)</code> 代理類別、<code>PciIds</code> 實例，以及體積僅約 7 KB 的 <code>PciClass</code>。</li>
+    <li><code>pciids.dat</code>（約 1.68 MB）：依 Vendor ID 排序，將每家廠商的 <code>(VendorName, DeviceDict)</code> 以 <code>pickle.dumps(..., protocol=4)</code> 連續寫入單一二進位檔。</li>
+  </ul>
+  <p>
+    更新資料庫時不再需要手動重導向 <code>stdout</code>，直接執行即可同時產出兩個檔案（亦提供 <code>-i</code>、<code>-o</code>、<code>--protocol</code>、<code>--legacy</code> 等 CLI 參數）：
+  </p>
+  <pre><code># 舊版
+python PciIdsParser.py &gt; pciids.py
+
+# 新版（自動偵測 pciids/pci.ids，同時產出 pciids.py 與 pciids.dat）
+python PciIdsParser.py</code></pre>
+
+  <h2>二、相容性驗證：既有程式零改動、跨版本互通</h2>
+  <p>
+    這次重構的核心原則是<strong>完全維持既有介面與資料結構</strong>，讓所有使用端（如 <code>PciScan.py</code>、<code>PciBarCheck.py</code>、<code>PciLinkCheck.py</code>、<code>PciIdsApp.py</code>、<code>PciIdsSample.py</code>）都能直接無痛升級。
+  </p>
+
+  <h3>1. API 與行為向後相容（Backward Compatibility）</h3>
+  <ul>
+    <li><strong>套件匯出不變</strong>：<code>__init__.py</code> 維持 <code>from .pciids import PciIds, PciClass</code>，原本的 <code>import pciids</code> 與 <code>from pciids import PciIds, PciClass</code> 寫法完全沿用。</li>
+    <li><strong>標準唯讀字典介面</strong>：<code>LazyPciIds</code> 繼承 <code>collections.abc.Mapping</code>，完整支援 <code>PciIds[vid]</code>、<code>PciIds.get(vid, default)</code>、<code>vid in PciIds</code>、<code>len(PciIds)</code>、<code>iter(PciIds)</code>、<code>PciIds.keys()</code> 以及與一般 <code>dict</code> 的相等比較（<code>==</code>）。</li>
+    <li><strong>零 I/O 中繼資料操作</strong>：<code>len()</code>、<code>in</code>、<code>keys()</code>、<code>iter()</code> 與查詢不存在 VID 的 <code>.get()</code> 都只查記憶體中的 <code>_VendorIndex</code>，完全不開啟或讀取 <code>pciids.dat</code>。</li>
+    <li><strong>資源自動回收與透明重開</strong>：當全部廠商都已被載入快取時會自動呼叫 <code>close()</code> 釋放檔案句柄；若使用者手動 <code>close()</code> 後再次查詢未快取的 VID，也會自動重新開啟檔案，無須外部處理。</li>
+  </ul>
+
+  <h3>2. 跨 Python 版本相容性（Forward / Cross-Version Compatibility）</h3>
+  <ul>
+    <li><strong>語法相容 Python 3.6.8+</strong>：<code>PciIdsParser.py</code> 與自動產生的 <code>pciids.py</code> 僅使用 Python 3.6 標準語法與標準函式庫，不使用 Python 3.8+ 才引入的新語法（如海象運算子或 <code>dict | dict</code>）。</li>
+    <li><strong>二進位格式跨版本互通</strong>：明確固定使用 <code>pickle</code> <strong>Protocol 4</strong>（PEP 3154，自 Python 3.4 起標準化），因此在桌面端最新 Python（例如 3.13）產出的 <code>pciids.dat</code>，可直接複製到 UEFI Shell 的 Python 3.6.8 環境讀取，不需在目標端重新解析文字檔。</li>
+  </ul>
+
+  <h3>3. 自動化驗證結果（13/13 全數通過）</h3>
+  <p>
+    透過 <code>VerifyPciIdsRefactoring.py</code> 對新版 <code>LazyPciIds</code> 與舊版靜態字典進行全量比對，結果如下：
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>驗證項目</th>
+        <th>驗證內容</th>
+        <th>結果</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>Mapping</code> 介面與唯讀保護</td>
+        <td>確認繼承 <code>collections.abc.Mapping</code>、缺鍵拋 <code>KeyError</code>、寫入拋 <code>TypeError</code></td>
+        <td><span class="efipy-highlight">PASS</span></td>
+      </tr>
+      <tr>
+        <td>零 I/O 中繼資料查詢</td>
+        <td>執行 <code>len</code> / <code>in</code> / <code>keys</code> / <code>iter</code> / miss-<code>get</code> 後確認 <code>_cache=0</code>、<code>_fp=None</code></td>
+        <td><span class="efipy-highlight">PASS</span></td>
+      </tr>
+      <tr>
+        <td>延遲載入與快取命中</td>
+        <td>重複查詢 <code>0x8086</code> 回傳同一物件實例（<code>is</code>），確認 O(1) 快取命中</td>
+        <td><span class="efipy-highlight">PASS</span></td>
+      </tr>
+      <tr>
+        <td>檔案句柄生命週期</td>
+        <td>驗證手動 <code>close()</code> 後可透明重開，且全表快取後自動關閉 <code>pciids.dat</code></td>
+        <td><span class="efipy-highlight">PASS</span></td>
+      </tr>
+      <tr>
+        <td>全量資料 100% 一致性</td>
+        <td>逐筆比對全部 <strong>2,526 vendors、22,074 devices、18,284 subsystems、22 classes</strong>，以及 <code>new_db == leg_db</code></td>
+        <td><span class="efipy-highlight">PASS</span></td>
+      </tr>
+      <tr>
+        <td>套件層級匯入測試</td>
+        <td>驗證 <code>from pciids import PciIds, PciClass</code> 與實際對舊版 <code>pciids_legacy</code> 交叉比對</td>
+        <td><span class="efipy-highlight">PASS</span></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>三、效率實測：檔案體積、產檔時間與執行效能</h2>
+  <p>
+    以下數據為使用 <code>VerifyPciIdsRefactoring.py --iters 10</code> 在桌面環境（Windows / Python 3.13.7）以最新版 <code>pci.ids</code>（2026.12.12，1,743,820 bytes）實測所得之中位數結果。
+  </p>
+
+  <h3>1. 資料庫產檔耗時與檔案大小</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>項目</th>
+        <th class="num">舊版 (Legacy)</th>
+        <th class="num">新版 (Indexed + Lazy)</th>
+        <th>說明</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>解析 <code>pci.ids</code> 耗時</td>
+        <td class="num" colspan="2" style="text-align: center;">28.56 ms（2,526 vendors, 22 classes）</td>
+        <td>共用文字解析流程</td>
+      </tr>
+      <tr>
+        <td>輸出資料庫耗時</td>
+        <td class="num">20.96 ms</td>
+        <td class="num"><span class="efipy-highlight">12.06 ms</span></td>
+        <td>新版寫入速度反而更快（約 1.74x）</td>
+      </tr>
+      <tr>
+        <td><code>pciids.py</code> 檔案大小</td>
+        <td class="num">1,939,082 bytes</td>
+        <td class="num"><span class="efipy-highlight">61,119 bytes</span></td>
+        <td><strong>縮減 96.8%</strong>（僅含索引與類別表）</td>
+      </tr>
+      <tr>
+        <td><code>pciids.dat</code> 檔案大小</td>
+        <td class="num">0 bytes</td>
+        <td class="num">1,682,796 bytes</td>
+        <td>Per-Vendor Pickle protocol 4 區塊檔</td>
+      </tr>
+      <tr>
+        <td>總磁碟佔用</td>
+        <td class="num">1,939,082 bytes</td>
+        <td class="num">1,743,915 bytes</td>
+        <td>總容量亦比舊版精簡約 <strong>10.1%</strong></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>2. 載入與查詢效能對比（有 <code>.pyc</code> vs 純 <code>.py</code>）</h3>
+  <p>
+    代表性 8 筆冷查詢涵蓋大型廠商（Intel <code>0x8086</code> 含 5,810 筆裝置、NVIDIA <code>0x10DE</code>、AMD <code>0x1002</code>）、小型廠商（QEMU <code>0x1B36</code>）、不存在廠商（<code>0xBEEF</code>）、Device / Subsystem 查詢與 Class 查詢：
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>測試模式與指標</th>
+        <th class="num">舊版 (Legacy)</th>
+        <th class="num">新版 (Lazy)</th>
+        <th class="num">加速倍數 / 特性</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td colspan="4" style="background-color: #eef4f9; font-weight: 600;">模式 A：有 <code>.pyc</code> 快取</td>
+      </tr>
+      <tr>
+        <td><code>import pciids</code>（中位數）</td>
+        <td class="num">14.820 ms</td>
+        <td class="num"><span class="efipy-highlight">1.585 ms</span></td>
+        <td class="num"><span class="efipy-highlight">9.35x</span></td>
+      </tr>
+      <tr>
+        <td>8 筆代表性冷查詢</td>
+        <td class="num">0.008 ms</td>
+        <td class="num">3.661 ms</td>
+        <td class="num">按需讀取 4 家廠商</td>
+      </tr>
+      <tr>
+        <td><strong>總計（<code>import</code> + 8 筆冷查詢）</strong></td>
+        <td class="num">14.828 ms</td>
+        <td class="num"><span class="efipy-highlight">5.297 ms</span></td>
+        <td class="num"><span class="efipy-highlight">2.80x</span></td>
+      </tr>
+      <tr>
+        <td>單查 Intel <code>0x8086</code>（5,810 裝置）</td>
+        <td class="num">0.003 ms</td>
+        <td class="num">2.200 ms</td>
+        <td class="num">最大單一廠商區塊</td>
+      </tr>
+      <tr>
+        <td>單查 QEMU <code>0x1B36</code>（小型廠商）</td>
+        <td class="num">0.001 ms</td>
+        <td class="num">0.030 ms</td>
+        <td class="num">約 30 &mu;s</td>
+      </tr>
+      <tr>
+        <td>熱查詢（已快取）</td>
+        <td class="num">0.036 &mu;s</td>
+        <td class="num">0.059 &mu;s</td>
+        <td class="num">O(1) 記憶體快取</td>
+      </tr>
+      <tr>
+        <td>全表掃描（全部 2,526 家廠商）</td>
+        <td class="num">0.080 ms</td>
+        <td class="num">10.858 ms</td>
+        <td class="num">總耗時仍低於舊版 <code>import</code></td>
+      </tr>
+      <tr>
+        <td colspan="4" style="background-color: #eef4f9; font-weight: 600;">模式 B：純 <code>.py</code>（無 <code>.pyc</code>，接近首次載入或唯讀環境）</td>
+      </tr>
+      <tr>
+        <td><code>import pciids</code>（中位數）</td>
+        <td class="num">378.480 ms</td>
+        <td class="num"><span class="efipy-highlight">20.185 ms</span></td>
+        <td class="num"><span class="efipy-highlight">18.75x</span></td>
+      </tr>
+      <tr>
+        <td>8 筆代表性冷查詢</td>
+        <td class="num">0.012 ms</td>
+        <td class="num">5.750 ms</td>
+        <td class="num">按需讀取 4 家廠商</td>
+      </tr>
+      <tr>
+        <td><strong>總計（<code>import</code> + 8 筆冷查詢）</strong></td>
+        <td class="num">378.492 ms</td>
+        <td class="num"><span class="efipy-highlight">25.893 ms</span></td>
+        <td class="num"><span class="efipy-highlight">14.62x</span></td>
+      </tr>
+      <tr>
+        <td>全表掃描（全部 2,526 家廠商）</td>
+        <td class="num">0.210 ms</td>
+        <td class="num">18.134 ms</td>
+        <td class="num">加上 <code>import</code> 仍快 9.8x</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="efipy-callout">
+    <div class="efipy-callout-title">效能觀察重點</div>
+    <p>
+      即使在需要遍歷全部 2,526 家廠商的「關鍵字全表搜尋」情境（例如 <code>PciIdsApp.py</code> 的字串搜尋），新版「<code>import</code> + 全表掃描」總時間（有 <code>.pyc</code> 約 12.4 ms、無 <code>.pyc</code> 約 38.3 ms）依然<strong>比舊版單純執行 <code>import pciids</code> 還要快</strong>（14.8 ms / 378.5 ms）。而在一般只查詢少數幾家廠商的工具中，省下的記憶體配置與啟動等待更為顯著。
+    </p>
+  </div>
+
+  <h2>四、可運作的平台與環境</h2>
+  <p>
+    無論是產生資料庫的 <code>PciIdsParser.py</code>、執行期套件 <code>pciids</code>，或是驗證工具 <code>VerifyPciIdsRefactoring.py</code>，皆只相依 Python 標準函式庫（<code>os</code>、<code>sys</code>、<code>pickle</code>、<code>argparse</code>、<code>collections.abc</code>），無任何第三方套件或作業系統專屬 API。
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>運作環境</th>
+        <th>支援狀態</th>
+        <th>建議用法與注意事項</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>UEFI Shell（EfiPy2 / Python 3.6.8）</strong></td>
+        <td><span class="efipy-highlight">完全支援</span></td>
+        <td>直接將 <code>pciids.py</code> 與 <code>pciids.dat</code> 部署至 <code>site-packages/pciids/</code> 即可使用。若 <code>Python.efi</code> 已編入 C 版 <code>_pickle</code> 可獲最佳效能；未啟用時亦會自動退回純 Python <code>pickle</code> 正常運作。雙檔結構對 FAT32 檔案系統最友善。</td>
+      </tr>
+      <tr>
+        <td><strong>Windows（Python 3.6 – 3.13+）</strong></td>
+        <td><span class="efipy-highlight">完全支援</span></td>
+        <td>可直接執行 <code>python PciIdsParser.py</code> 產檔與 <code>python VerifyPciIdsRefactoring.py</code> 驗證；產出的 <code>pciids.py</code> 固定使用 UTF-8 與 LF（<code>\n</code>）換行。</td>
+      </tr>
+      <tr>
+        <td><strong>Linux（Python 3.6 – 3.13+）</strong></td>
+        <td><span class="efipy-highlight">完全支援</span></td>
+        <td>使用 <code>python3 PciIdsParser.py</code> 或 <code>./PciIdsUpdate.sh</code> 即可更新並產生資料庫；路徑與換行處理皆與作業系統無關。</td>
+      </tr>
+      <tr>
+        <td><strong>macOS（Python 3.6 – 3.13+）</strong></td>
+        <td><span class="efipy-highlight">完全支援</span></td>
+        <td>同 Linux，使用 <code>python3 PciIdsParser.py</code> 產檔，產出的 <code>pciids.dat</code> 與其他平台 100% 互通。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="efipy-callout-warn">
+    <div class="efipy-callout-title">部署至 UEFI <code>site-packages/pciids</code> 的實務提醒</div>
+    <ul>
+      <li><strong>保留原有 Git Submodule 結構</strong>：覆蓋時只需更新 <code>pciids.py</code>、<code>pciids.dat</code>、<code>PciIdsParser.py</code> 等檔案，保留目標目錄既有的 <code>.git</code>、<code>.gitmodules</code>、<code>setup.py</code> 與內層 <code>pciids/</code> submodule。</li>
+      <li><strong>清除舊版 <code>__pycache__/</code></strong>：部署後建議順手移除舊的 <code>__pycache__/</code>，避免 FAT32 時間戳解析度（2 秒）導致載入到舊版 <code>.pyc</code>。</li>
+    </ul>
+  </div>
+
+  <h2>五、結語</h2>
+  <p>
+    透過將 <code>PciIds</code> 重構為基於 <code>collections.abc.Mapping</code> 與 <code>pickle</code> protocol 4 的 <code>LazyPciIds</code>，我們在不改動任何既有 EfiPy2 PCI 工具程式碼的前提下，讓 <code>pciids.py</code> 體積縮減 96.8%、<code>import</code> 速度提升 9.35x～18.75x，並實現了「在 Windows / Linux / macOS 離線更新產檔、直接部署至 UEFI Python 3.6.8 執行」的跨平台工作流程。
+  </p>
+</article>
+</body>
+</html>

@@ -11,7 +11,7 @@ https://pci-ids.ucw.cz/v2.2/pci.ids
 # produce pci IDs database
 ```
 git pull --recurse-submodules
-python PciIdsParser.py > pciids.py
+python PciIdsParser.py
 ```
 
 # Sample code

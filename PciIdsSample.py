@@ -1,6 +1,6 @@
 # PciIdsSample.py
 #
-# Copyright (C) 20225 MaxWu efipy.core@gmail.com All rights reserved.
+# Copyright (C) 2025 - 2026 MaxWu efipy.core@gmail.com All rights reserved.
 #
 # License GPL V2
 #
